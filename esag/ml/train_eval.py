@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import joblib
 import pandas as pd
 from scipy.io import arff
 from sklearn.ensemble import RandomForestClassifier
@@ -18,6 +19,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 DATA_DIR = Path(__file__).parent / "data"
 OUTPUT_JSON = Path(__file__).parent / "ml_results.json"
+MODEL_PATH = Path(__file__).parent / "phishing_model.pkl"
 
 # UCI Website Phishing (ID 379) encodes Legitimate=1, Suspicious=0, Phishy=-1.
 LABEL_MEANINGS: dict[str, str] = {
@@ -202,8 +204,9 @@ def select_sample_examples(
 def run_experiment(
     output_path: Path | None = OUTPUT_JSON,
     data_dir: Path = DATA_DIR,
+    model_path: Path | None = MODEL_PATH,
 ) -> dict:
-    """Run offline phishing train/eval and optionally export results JSON for the UI."""
+    """Run offline phishing train/eval and optionally export results JSON and model."""
     df = load_dataset(data_dir)
     print("\n--- Exploratory Data Analysis ---")
     print("Original shape (rows, cols):", df.shape)
@@ -271,6 +274,10 @@ def run_experiment(
     if output_path is not None:
         output_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print(f"\nSaved evaluation report to: {output_path}")
+
+    if model_path is not None:
+        joblib.dump(models[best_model_name], model_path)
+        print(f"Saved best model ({best_model_name}) to: {model_path}")
 
     return results
 
