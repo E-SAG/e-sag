@@ -42,14 +42,21 @@ Actual \ Pred   -1 (Phish)   0 (Susp)   1 (Legit)
  1 (Legitimate)          9          0          53
 ```
 
-## Output Schema for the PySide6 UI (`esag/ml/ml_results.json`)
+## Output Schema & Integration (`esag/ml/ml_results.json`, `esag/ml/phishing_model.pkl`)
 
-Running `train_eval.py` exports `esag/ml/ml_results.json` for the **"View ML demonstration"** tab:
+Running `train_eval.py` exports:
 
-- `label_meanings`: mapping `{"-1": "Phishing", "0": "Suspicious", "1": "Legitimate"}`.
-- `best_model` & `models`: per-model metrics and `3x3` confusion matrices.
-- `sample_examples`: `5` held-out test rows covering all three classes (`features`, `actual_label` / `actual_label_name`, `predicted_label` / `predicted_label_name`, and `predictions_by_model`).
-- `limitations`: plain-language caveats to display in the UI.
+1. **`esag/ml/ml_results.json`** for the **"View ML demonstration"** tab:
+   - `label_meanings`: mapping `{"-1": "Phishing", "0": "Suspicious", "1": "Legitimate"}`.
+   - `best_model` & `models`: per-model metrics and `3x3` confusion matrices.
+   - `sample_examples`: `5` held-out test rows covering all three classes (`features`, `actual_label` / `actual_label_name`, `predicted_label` / `predicted_label_name`, and `predictions_by_model`).
+   - `limitations`: plain-language caveats to display in the UI.
+2. **`esag/ml/phishing_model.pkl`** (matching `AppConfig.ml_model_path`): serialized `DecisionTreeClassifier` for offline feature classification.
+3. **`esag/ml/predictor.py`** helpers for `AppController` and the GUI:
+   - `load_results()`: loads `esag/ml/ml_results.json`.
+   - `load_model()`: loads `esag/ml/phishing_model.pkl`.
+   - `predict_features(features)`: validates the 9 `{-1, 0, 1}` features and returns `predicted_label`, `predicted_label_name`, `is_phishing`, `confidence`, and `probabilities`.
+   - `check_phishing(features, url=..., emit_event=True)`: classifies a feature vector and emits `PhishingCheckEvent` on `esag.events.bus`.
 
 ## Limitations
 
