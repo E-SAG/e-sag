@@ -1,8 +1,10 @@
-
+import sqlite3
 import sys
+import json
+import time
+
 from pathlib import Path
 from datetime import datetime
-import time
 
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
@@ -12,7 +14,6 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from rich import box
-
 # Project configuration
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,14 +25,18 @@ from monitoring.folder_manager import (
     remove_folder,
     get_monitored_folders,
 )
-
+import json
 from database.database import (
     create_database,
     insert_event,
     count_events,
     get_recent_events,
+    count_events_older_than,
+    delete_events_older_than,
+    export_events_to_csv,
+    search_events,
+    get_event_statistics,
 )
-
 console = Console()
 
 FOLDER_TO_WATCH = PROJECT_DIR / "test_watch"
@@ -313,63 +318,70 @@ def show_commands():
     table.add_row("add <folder_path>", "Add and monitor a folder")
     table.add_row("remove <folder_path>", "Stop and remove a folder")
     table.add_row("list", "Show saved monitored folders")
+    table.add_row("export", "Export event history to CSV")
     table.add_row("quit", "Stop the monitoring system")
-
+    table.add_row("search <keyword>", "Search stored file events")
     console.print(table)
-
 def show_dashboard():
     """Display event statistics and recent activity."""
 
     total = count_events()
     recent_events = get_recent_events(5)
+    statistics = get_event_statistics()
 
     console.print()
 
+    # System overview
     stats = Table(
         title="E-SAG | SYSTEM OVERVIEW",
         box=box.ROUNDED,
         border_style="bright_cyan",
         expand=True,
     )
-
     stats.add_column("Metric", style="bold white")
     stats.add_column("Value", justify="center")
-
-    stats.add_row(
-        "Total recorded events",
-        f"[bold bright_cyan]{total}[/]"
-    )
-
-    stats.add_row(
-        "Recent events displayed",
-        f"[bold green]{len(recent_events)}[/]"
-    )
+    stats.add_row("Total recorded events", str(total))
+    stats.add_row("Recent events displayed", str(len(recent_events)))
 
     console.print(stats)
 
+    # Event statistics
+    event_stats = Table(
+        title="Event Statistics",
+        box=box.ROUNDED,
+        border_style="bright_cyan",
+        expand=True,
+    )
+    event_stats.add_column("Event Type", style="bold")
+    event_stats.add_column("Total", justify="right")
+
+    for event_type, total_count in statistics.items():
+        style = EVENT_STYLES.get(event_type, "white")
+        event_stats.add_row(
+            f"[{style}]{event_type}[/]",
+            str(total_count),
+        )
+
+    console.print(event_stats)
+
+    # Recent file activity
     activity = Table(
         title="Recent File Activity",
         box=box.ROUNDED,
         border_style="bright_cyan",
         expand=True,
     )
-
     activity.add_column("Time", style="dim")
     activity.add_column("Event", style="bold")
     activity.add_column("File", overflow="fold")
 
     for event in recent_events:
-        # Database row:
-        # id, timestamp, event_type, source_path,
-        # destination_path, is_directory
-
-        timestamp = event[1]
+        timestamp = str(event[1])
         event_type = event[2]
         source = Path(event[3]).name
         destination = event[4]
 
         style = EVENT_STYLES.get(event_type, "white")
-
         filename = source
 
         if destination:
@@ -385,11 +397,85 @@ def show_dashboard():
         activity.add_row("-", "No events yet", "-")
 
     console.print(activity)
+def run_event_retention():
+    """Clean up expired events only when retention is enabled."""
 
+    config_path = PROJECT_DIR / "config.json"
 
+    try:
+        with open(config_path, "r", encoding="utf-8") as file:
+            config = json.load(file)
+
+        enabled = config.get("event_retention_enabled", False)
+        retention_days = int(config.get("event_retention_days", 30))
+
+        if retention_days < 1:
+            raise ValueError("Retention period must be at least 1 day.")
+
+        if not enabled:
+            console.print(
+                "[yellow]Event retention is disabled. No records deleted.[/]"
+            )
+            return
+
+        expired_count = count_events_older_than(retention_days)
+
+        console.print(
+            f"[cyan]Found {expired_count} expired event records.[/]"
+        )
+
+        deleted_count = delete_events_older_than(retention_days)
+
+        console.print(
+            f"[green]Retention completed: {deleted_count} records deleted.[/]"
+        )
+
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as error:
+        console.print(
+            f"[bold red]Event retention skipped: {error}[/]"
+        )
+def search_event_history(keyword):
+    """Search stored file events by path."""
+
+    if not keyword.strip():
+        console.print("[yellow]Please enter a search keyword.[/]")
+        return
+
+    from database.database import search_events
+
+    try:
+        events = search_events(keyword.strip(), limit=50)
+
+        if not events:
+            console.print("[yellow]No matching events found.[/]")
+            return
+
+        table = Table(
+            title=f"Search Results: {keyword}",
+            box=box.ROUNDED,
+            border_style="bright_cyan",
+        )
+
+        table.add_column("ID", style="dim")
+        table.add_column("Timestamp")
+        table.add_column("Event", style="bold")
+        table.add_column("File Path", overflow="fold")
+
+        for event in events:
+            table.add_row(
+                str(event[0]),
+                str(event[1]),
+                str(event[2]),
+                str(event[3]),
+            )
+
+        console.print(table)
+
+    except sqlite3.Error as error:
+        console.print(f"[red]Search failed: {error}[/]")       
 def start_monitoring():
-
     create_database()
+    run_event_retention()
     start_all_folders()
 
     show_banner()
@@ -403,7 +489,6 @@ def start_monitoring():
 
     try:
         while True:
-
             command = console.input(
                 "\n[bold bright_cyan]E-SAG[/] [white]> [/]"
             ).strip()
@@ -426,10 +511,28 @@ def start_monitoring():
                 stop_folder(folder_path)
                 remove_folder(folder_path)
 
+            elif command.lower() == "export":
+                output_path = PROJECT_DIR / "exports" / "file_events.csv"
+
+                try:
+                    exported_count = export_events_to_csv(output_path)
+
+                    console.print(
+                        f"[green]Exported {exported_count} events to:[/]"
+                    )
+                    console.print(f"[cyan]{output_path}[/]")
+
+                except (OSError, sqlite3.Error) as error:
+                    console.print(f"[red]Export failed: {error}[/]")
+
+            elif command.lower().startswith("search "):
+                keyword = command[7:].strip()
+                search_event_history(keyword)
+
             else:
                 console.print(
                     "[bold red]Unknown command.[/] "
-                    "Use add, remove, list, or quit."
+                    "Use add, remove, list, search, export, or quit."
                 )
 
     except KeyboardInterrupt:

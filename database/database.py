@@ -1,7 +1,7 @@
-
+import csv
 import sqlite3
 from pathlib import Path
-
+from datetime import datetime, timedelta
 
 # Find the main E-SAG project folder
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -178,7 +178,54 @@ def count_events():
     connection.close()
 
     return total
+def get_event_statistics():
+    """Return event counts grouped by event type."""
 
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT event_type, COUNT(*)
+        FROM file_events
+        GROUP BY event_type
+    """)
+
+    results = cursor.fetchall()
+    connection.close()
+
+    statistics = {
+        "CREATED": 0,
+        "MODIFIED": 0,
+        "DELETED": 0,
+        "MOVED": 0,
+    }
+
+    for event_type, total in results:
+        statistics[event_type] = total
+
+    return statistics
+def count_events_older_than(days):
+    """Count event records older than the specified number of days."""
+
+    if not isinstance(days, int) or days <= 0:
+        raise ValueError("Days must be a positive integer.")
+
+    cutoff_date = datetime.now() - timedelta(days=days)
+    cutoff_text = cutoff_date.strftime("%Y-%m-%d %H:%M:%S")
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT COUNT(*)
+        FROM file_events
+        WHERE timestamp < ?
+    """, (cutoff_text,))
+
+    count = cursor.fetchone()[0]
+    connection.close()
+
+    return count
 
 def delete_events_older_than(days):
     """Delete event records older than the specified number of days."""
@@ -271,3 +318,61 @@ def load_monitored_folders():
     connection.close()
 
     return folders
+def export_events_to_csv(output_path):
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT id, timestamp, event_type, source_path,
+               destination_path, is_directory
+        FROM file_events
+        ORDER BY id ASC
+    """)
+
+    events = cursor.fetchall()
+    connection.close()
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with output_path.open("w", newline="", encoding="utf-8-sig") as csv_file:
+        writer = csv.writer(csv_file)
+
+        writer.writerow([
+            "ID",
+            "Timestamp",
+            "Event Type",
+            "Source Path",
+            "Destination Path",
+            "Is Directory"
+        ])
+
+        writer.writerows(events)
+
+    return len(events)
+def get_event_statistics():
+    """Return event counts grouped by event type."""
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT event_type, COUNT(*)
+            FROM file_events
+            GROUP BY event_type
+        """)
+        results = cursor.fetchall()
+    finally:
+        connection.close()
+
+    statistics = {
+        "CREATED": 0,
+        "MODIFIED": 0,
+        "DELETED": 0,
+        "MOVED": 0,
+    }
+
+    for event_type, total in results:
+        statistics[event_type] = total
+
+    return statistics
