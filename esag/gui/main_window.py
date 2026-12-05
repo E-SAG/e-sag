@@ -240,14 +240,32 @@ class MainWindow(QMainWindow):
                 color: #94A3B8;
             }
 
-            QScrollBar:vertical {
-                background: #111B2E;
-                width: 9px;
+           QScrollBar:vertical {
+                background: #0F172A;
+                width: 12px;
+                margin: 0px;
+                border-left: 1px solid #263449;
             }
 
             QScrollBar::handle:vertical {
-                background: #475569;
-                border-radius: 4px;
+                background: #60A5FA;
+                min-height: 30px;
+                border-radius: 6px;
+                margin: 2px;
+            }
+
+            QScrollBar::handle:vertical:hover {
+                background: #93C5FD;
+            }
+
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                height: 0px;
+                background: none;
+            }
+
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
             }
         """)
 
