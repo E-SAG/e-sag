@@ -1,4 +1,4 @@
-
+from database.database import get_recent_events, get_event_statistics
 """E-SAG Main Window — Endpoint Security & Access Guard."""
 
 from pathlib import Path
@@ -9,15 +9,89 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem,
     QPushButton, QLabel, QFileDialog, QMessageBox,
     QHeaderView, QFrame, QListWidget, QListWidgetItem,
-    QAbstractItemView
+    QAbstractItemView, QScrollArea, QSizePolicy
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QObject
-from PySide6.QtGui import QAction, QColor, QFont
+from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPen
 
 from ..config import add_watched_folder, remove_watched_folder
 from ..types import AppConfig, AlertEvent, FileCreatedEvent
 
+class EventChart(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(180)
+        self.events = {
+            "Created": 0,
+            "Modified": 0,
+            "Deleted": 0,
+            "Moved": 0,
+        }
 
+    def update_events(self, statistics):
+        self.events = {
+            "Created": statistics.get("CREATED", 0),
+            "Modified": statistics.get("MODIFIED", 0),
+            "Deleted": statistics.get("DELETED", 0),
+            "Moved": statistics.get("MOVED", 0),
+        }
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        width = self.width()
+        height = self.height()
+
+        left = 45
+        bottom = height - 40
+        chart_height = height - 75
+        chart_width = width - 75
+
+        maximum = max(self.events.values(), default=0)
+        maximum = max(maximum, 1)
+
+        painter.setPen(QPen(QColor("#888888"), 1))
+        painter.drawLine(left, bottom, width - 20, bottom)
+
+        bar_width = min(65, chart_width // 6)
+        spacing = (chart_width - 4 * bar_width) // 5
+
+        for index, (name, value) in enumerate(self.events.items()):
+            x = left + spacing + index * (bar_width + spacing)
+            bar_height = int((value / maximum) * chart_height)
+
+            painter.setBrush(QColor("#3498db"))
+            painter.setPen(Qt.PenStyle.NoPen)
+
+            painter.drawRect(
+                x,
+                bottom - bar_height,
+                bar_width,
+                bar_height
+            )
+
+            painter.setPen(QColor("#dddddd"))
+            painter.drawText(
+                x - 10,
+                bottom + 22,
+                bar_width + 20,
+                20,
+                Qt.AlignmentFlag.AlignCenter,
+                name
+            )
+
+            painter.drawText(
+                x - 10,
+                bottom - bar_height - 8,
+                bar_width + 20,
+                20,
+                Qt.AlignmentFlag.AlignCenter,
+                str(value)
+            )
+
+        painter.end()
 class AlertSignal(QObject):
     event_received = Signal(object)
 
@@ -116,14 +190,18 @@ class MainWindow(QMainWindow):
             }
 
             QLabel#MetricTitle {
-                color: #94A3B8;
-                font-size: 10pt;
+               background-color: transparent;
+               color: #94A3B8;
+               font-size: 10pt;
+               padding: 0px;
             }
 
             QLabel#MetricValue {
-                color: #F8FAFC;
-                font-size: 25pt;
-                font-weight: bold;
+               background-color: transparent;
+               color: #F8FAFC;
+               font-size: 25pt;
+               font-weight: bold;
+               padding: 0px;
             }
 
             QTableWidget {
@@ -325,17 +403,30 @@ class MainWindow(QMainWindow):
     # DASHBOARD
     # ---------------------------------------------------------
 
+    
     def _create_dashboard(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
+        outer_layout = QVBoxLayout(page)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Scrollable dashboard content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(25, 25, 25, 25)
-        layout.setSpacing(18)
+        layout.setSpacing(15)
 
         layout.addLayout(self._page_header(
             "Security Dashboard",
             "Overview of monitored folders and security activity."
         ))
 
+        # Summary cards
         metrics = QHBoxLayout()
         metrics.setSpacing(15)
 
@@ -351,8 +442,39 @@ class MainWindow(QMainWindow):
 
         layout.addLayout(metrics)
 
+        # Event counters
+        event_metrics = QHBoxLayout()
+        event_metrics.setSpacing(15)
+
+        self.metric_created = self._metric_card(
+            event_metrics, "Created", "0"
+        )
+        self.metric_modified = self._metric_card(
+            event_metrics, "Modified", "0"
+        )
+        self.metric_deleted = self._metric_card(
+            event_metrics, "Deleted", "0"
+        )
+        self.metric_moved = self._metric_card(
+            event_metrics, "Moved", "0"
+        )
+
+        layout.addLayout(event_metrics)
+
+        # Event chart
+        chart_title = QLabel("File Event Statistics")
+        chart_title.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        layout.addWidget(chart_title)
+
+        self.event_chart = EventChart()
+        self.event_chart.setMinimumHeight(180)
+        self.event_chart.setMaximumHeight(190)
+        layout.addWidget(self.event_chart)
+
+        # Recent activity panel
         panel = QFrame()
         panel.setObjectName("Panel")
+
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(18, 18, 18, 18)
 
@@ -365,8 +487,20 @@ class MainWindow(QMainWindow):
             ["Time", "Event", "Path"]
         )
         self._style_table(self.recent_activity)
-        panel_layout.addWidget(self.recent_activity)
 
+        panel.setMinimumHeight(340)
+        self.recent_activity.setMinimumHeight(260)
+        self.recent_activity.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding
+        )
+        self.recent_activity.verticalHeader().setDefaultSectionSize(34)
+        self.recent_activity.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        panel_layout.addWidget(self.recent_activity)
+        layout.addSpacing(5)
         layout.addWidget(panel, 1)
 
         self.monitoring_label = QLabel(
@@ -375,30 +509,38 @@ class MainWindow(QMainWindow):
         self.monitoring_label.setObjectName("Subtitle")
         layout.addWidget(self.monitoring_label)
 
+        layout.addStretch()
+
+        scroll.setWidget(content)
+        outer_layout.addWidget(scroll)
+
         return page
+
 
     def _metric_card(self, parent_layout, title, value):
         card = QFrame()
         card.setObjectName("MetricCard")
 
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(18, 15, 18, 15)
+        card_layout.setContentsMargins(18, 14, 18, 14)
+        card_layout.setSpacing(8)
 
         title_label = QLabel(title)
         title_label.setObjectName("MetricTitle")
+        title_label.setStyleSheet("background: transparent;")
+        title_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         value_label = QLabel(value)
         value_label.setObjectName("MetricValue")
+        value_label.setStyleSheet("background: transparent;")
+        value_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        value_label.setMinimumHeight(55)
 
         card_layout.addWidget(title_label)
         card_layout.addWidget(value_label)
 
         parent_layout.addWidget(card, 1)
         return value_label
-
-    # ---------------------------------------------------------
-    # TABLE PAGES
-    # ---------------------------------------------------------
 
     def _create_table_page(self, title, headers, attribute_name):
         page = QWidget()
@@ -432,9 +574,9 @@ class MainWindow(QMainWindow):
         )
         table.verticalHeader().setVisible(False)
 
-    # ---------------------------------------------------------
-    # SETTINGS
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # SETTINGS
+        # ---------------------------------------------------------
 
     def _create_settings_page(self):
         page = QWidget()
@@ -469,9 +611,9 @@ class MainWindow(QMainWindow):
 
         return page
 
-    # ---------------------------------------------------------
-    # EVENTS
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # EVENTS
+        # ---------------------------------------------------------
 
     def _subscribe_events(self):
         self.bus.subscribe(
@@ -496,9 +638,9 @@ class MainWindow(QMainWindow):
         """Called by the application controller."""
         self.alert_signal.event_received.emit(event)
 
-    # ---------------------------------------------------------
-    # ALERTS
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # ALERTS
+        # ---------------------------------------------------------
 
     def _add_alert_row(self, event):
         table = self.alerts_table
@@ -525,9 +667,9 @@ class MainWindow(QMainWindow):
 
         table.scrollToBottom()
 
-    # ---------------------------------------------------------
-    # FILE EVENTS
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # FILE EVENTS
+        # ---------------------------------------------------------
 
     def _add_file_event_row(self, event):
         table = self.file_events_table
@@ -565,9 +707,9 @@ class MainWindow(QMainWindow):
         recent.scrollToBottom()
         table.scrollToBottom()
 
-    # ---------------------------------------------------------
-    # FOLDER MANAGEMENT
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # FOLDER MANAGEMENT
+        # ---------------------------------------------------------
 
     def _refresh_folders_list(self):
         if not hasattr(self, "folders_list"):
@@ -579,17 +721,13 @@ class MainWindow(QMainWindow):
         for folder in self.config.watched_folders:
             row = table.rowCount()
             table.insertRow(row)
-
-            table.setItem(
-                row, 0, QTableWidgetItem(str(folder))
-            )
+            table.setItem(row, 0, QTableWidgetItem(str(folder)))
 
             remove_button = QPushButton("Remove")
             remove_button.setObjectName("RemoveButton")
             remove_button.clicked.connect(
                 lambda checked=False, p=folder: self._remove_folder(p)
             )
-
             table.setCellWidget(row, 1, remove_button)
 
     def _add_folder_dialog(self):
@@ -605,7 +743,8 @@ class MainWindow(QMainWindow):
 
         if path in self.config.watched_folders:
             QMessageBox.information(
-                self, "Already Added",
+                self,
+                "Already Added",
                 "This folder is already being watched."
             )
             return
@@ -618,7 +757,6 @@ class MainWindow(QMainWindow):
 
             self._refresh_folders_list()
             self._refresh_dashboard()
-
             self.statusBar().showMessage(
                 f"Added watched folder: {path}", 5000
             )
@@ -627,7 +765,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self,
                 "Folder Error",
-                f"Could not add folder:\n{error}"
+                f"Could not add folder:\\n{error}"
             )
 
     def _remove_folder(self, path: Path):
@@ -639,7 +777,6 @@ class MainWindow(QMainWindow):
 
             self._refresh_folders_list()
             self._refresh_dashboard()
-
             self.statusBar().showMessage(
                 f"Removed watched folder: {path}", 5000
             )
@@ -648,12 +785,8 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self,
                 "Folder Error",
-                f"Could not remove folder:\n{error}"
+                f"Could not remove folder:\\n{error}"
             )
-
-    # ---------------------------------------------------------
-    # DASHBOARD REFRESH
-    # ---------------------------------------------------------
 
     def _refresh_dashboard(self):
         if not hasattr(self, "metric_folders"):
@@ -663,18 +796,78 @@ class MainWindow(QMainWindow):
             str(len(self.config.watched_folders))
         )
 
+        events = get_recent_events(100)
+        statistics = get_event_statistics()
+        self.event_chart.update_events(statistics)
+        self.metric_created.setText(
+            str(statistics.get("CREATED", 0))
+        )
+        self.metric_modified.setText(
+            str(statistics.get("MODIFIED", 0))
+        )
+        self.metric_deleted.setText(
+            str(statistics.get("DELETED", 0))
+        )
+        self.metric_moved.setText(
+            str(statistics.get("MOVED", 0))
+        )
+
         self.metric_events.setText(
-            str(self.file_events_table.rowCount())
+            str(sum(statistics.values()))
         )
 
         self.metric_alerts.setText(
-            str(self.alerts_table.rowCount())
+            str(statistics.get("DELETED", 0))
         )
 
         self.monitoring_label.setText(
             f"Configured watched folders: "
             f"{len(self.config.watched_folders)}"
         )
+
+        table = self.file_events_table
+        table.setRowCount(0)
+
+        for event in events:
+            row = table.rowCount()
+            table.insertRow(row)
+
+            values = [
+                str(event[1]),
+                str(event[2]),
+                str(event[3]),
+                str(event[4] or ""),
+                "Yes" if event[5] else "No",
+            ]
+
+            for column, value in enumerate(values):
+                if column < table.columnCount():
+                    table.setItem(
+                        row, column,
+                        QTableWidgetItem(value)
+
+                    
+                    )
+                            # Populate dashboard Recent File Activity
+        recent = self.recent_activity
+        recent.setRowCount(0)
+
+        for event in events[:10]:
+            row = recent.rowCount()
+            recent.insertRow(row)
+
+            recent_values = [
+                str(event[1]),  # Timestamp
+                str(event[2]),  # Event type
+                str(event[3]),  # File path
+            ]
+
+            for column, value in enumerate(recent_values):
+                recent.setItem(
+                    row,
+                    column,
+                    QTableWidgetItem(value)
+                )
 
     def _refresh_monitors(self):
         """Refresh status; process/network collection is not implemented yet."""
@@ -684,9 +877,9 @@ class MainWindow(QMainWindow):
             f"Last refreshed: {datetime.now().strftime('%H:%M:%S')}"
         )
 
-    # ---------------------------------------------------------
-    # STATUS / SHUTDOWN
-    # ---------------------------------------------------------
+        # ---------------------------------------------------------
+        # STATUS / SHUTDOWN
+        # ---------------------------------------------------------
 
     def _setup_status_bar(self):
         self.statusBar().showMessage("E-SAG Ready")
