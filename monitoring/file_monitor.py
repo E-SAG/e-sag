@@ -113,14 +113,16 @@ def show_event(event_type, timestamp, source_path,
             border_style=style,
         )
     )
-class FileMonitorHandler(FileSystemEventHandler):
 
-    def __init__(self):
+class FileMonitorHandler(FileSystemEventHandler):
+    """Handle file-system events and prevent duplicate notifications."""
+
+    def __init__(self, duplicate_window=0.75):
         super().__init__()
         self.recent_events = {}
+        self.duplicate_window = duplicate_window
 
     def record_event(self, event_type, event):
-
         event_key = (
             event_type,
             event.src_path,
@@ -129,15 +131,21 @@ class FileMonitorHandler(FileSystemEventHandler):
         )
 
         current_time = time.monotonic()
+
+        # Remove expired entries to prevent unlimited memory growth.
+        self.recent_events = {
+            key: timestamp
+            for key, timestamp in self.recent_events.items()
+            if current_time - timestamp < self.duplicate_window
+        }
+
         previous_time = self.recent_events.get(event_key)
 
-        # Ignore repeated identical notifications
         if previous_time is not None:
-            if current_time - previous_time < 0.75:
-                console.print(
-                    "[dim yellow]Duplicate event ignored.[/]"
-                )
-                return
+            console.print(
+                "[dim yellow]Duplicate event ignored.[/]"
+            )
+            return
 
         self.recent_events[event_key] = current_time
 
@@ -150,7 +158,6 @@ class FileMonitorHandler(FileSystemEventHandler):
             event, "dest_path", None
         )
 
-        # Save event to SQLite
         try:
             insert_event(
                 timestamp,
@@ -164,12 +171,11 @@ class FileMonitorHandler(FileSystemEventHandler):
                 "[bold green]✓ Event saved to database[/]"
             )
 
-        except Exception as error:
+        except sqlite3.Error as error:
             console.print(
                 f"[bold red]Database error: {error}[/]"
             )
 
-        # Display formatted event
         show_event(
             event_type,
             timestamp,
