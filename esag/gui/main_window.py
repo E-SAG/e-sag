@@ -17,10 +17,12 @@ from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPen
 from ..config import add_watched_folder, remove_watched_folder
 from ..types import AppConfig, AlertEvent, FileCreatedEvent
 
+
 class EventChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(180)
+        self.setMinimumHeight(220)
+
         self.events = {
             "Created": 0,
             "Modified": 0,
@@ -46,7 +48,7 @@ class EventChart(QWidget):
 
         left = 45
         bottom = height - 40
-        chart_height = height - 75
+        chart_height = height - 90
         chart_width = width - 75
 
         maximum = max(self.events.values(), default=0)
@@ -66,37 +68,33 @@ class EventChart(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
 
             painter.drawRect(
-                x,
-                bottom - bar_height,
-                bar_width,
-                bar_height
+                x, bottom - bar_height, bar_width, bar_height
             )
 
             painter.setPen(QColor("#dddddd"))
             painter.drawText(
-                x - 10,
-                bottom + 22,
-                bar_width + 20,
-                20,
-                Qt.AlignmentFlag.AlignCenter,
-                name
+                x - 10, bottom + 22, bar_width + 20, 20,
+                Qt.AlignmentFlag.AlignCenter, name
             )
 
+            painter.setPen(QColor("#ffffff"))
+            label_y = max(5, bottom - bar_height - 25)
+
             painter.drawText(
-                x - 10,
-                bottom - bar_height - 8,
-                bar_width + 20,
-                20,
-                Qt.AlignmentFlag.AlignCenter,
-                str(value)
+                x - 10, label_y, bar_width + 20, 20,
+                Qt.AlignmentFlag.AlignCenter, str(value)
             )
 
         painter.end()
+
+
 class AlertSignal(QObject):
     event_received = Signal(object)
 
 
+
 class MainWindow(QMainWindow):
+    
     def __init__(self, config: AppConfig, event_bus):
         super().__init__()
 
@@ -121,13 +119,6 @@ class MainWindow(QMainWindow):
         self.refresh_timer.start(
             max(1, config.refresh_interval_sec) * 1000
         )
-
-        self._refresh_dashboard()
-
-    # ---------------------------------------------------------
-    # STYLE
-    # ---------------------------------------------------------
-
     def _apply_style(self):
         self.setStyleSheet("""
             QMainWindow, QWidget {
@@ -628,10 +619,8 @@ class MainWindow(QMainWindow):
     def _on_event_gui(self, event):
         if isinstance(event, AlertEvent):
             self._add_alert_row(event)
-
         elif isinstance(event, FileCreatedEvent):
             self._add_file_event_row(event)
-
         self._refresh_dashboard()
 
     def add_alert(self, event: AlertEvent):
