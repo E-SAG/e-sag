@@ -17,13 +17,14 @@ from .types import (
     FileMovedEvent,
     AlertEvent,
     AlertSeverity,
+    PhishingCheckEvent,
 )
 
 # Import existing modules (adapted to emit events)
 from monitoring.file_monitor import start_all_folders, stop_all_folders, ACTIVE_OBSERVERS
 from monitoring.folder_manager import get_monitored_folders
 from database.database import create_database
-from esag.ml.train_eval import run_experiment
+from esag.ml.train_eval import MODEL_PATH, OUTPUT_JSON, run_experiment
 
 
 class AppController:
@@ -39,6 +40,9 @@ class AppController:
 
         # Ensure DB exists
         create_database()
+
+        # Ensure ML report and model exist for offline GUI checks
+        self._ensure_ml_artifacts()
 
         # Sync config folders to folder_manager DB
         self._sync_watched_folders()
@@ -88,8 +92,31 @@ class AppController:
         bus.subscribe(FileDeletedEvent, self._on_file_event)
         bus.subscribe(FileMovedEvent, self._on_file_event)
 
-        # Alerts -> GUI (will be connected when GUI loads)
-        bus.subscribe(AlertEvent, self._on_alert)
+        # Phishing checks -> Security alerts when phishing indicators match
+        bus.subscribe(PhishingCheckEvent, self._on_phishing_check)
+
+    def _ensure_ml_artifacts(self) -> None:
+        """Generate ml_results.json and phishing_model.pkl if missing."""
+        if not OUTPUT_JSON.exists() or not MODEL_PATH.exists():
+            run_experiment(output_path=OUTPUT_JSON, model_path=MODEL_PATH)
+
+    def _on_phishing_check(self, event: PhishingCheckEvent) -> None:
+        """Emit an AlertEvent when the ML classifier flags phishing indicators."""
+        if not event.is_phishing:
+            return
+        bus.emit(
+            AlertEvent(
+                event_type=EventType.ALERT,
+                source="esag.ml",
+                rule_name="Phishing ML Classifier",
+                severity=AlertSeverity.WARNING,
+                message=(
+                    f"Phishing indicators detected for {event.url} "
+                    f"(confidence: {event.confidence:.1%})"
+                ),
+                details={"url": event.url, "confidence": event.confidence},
+            )
+        )
 
     def _on_file_event(self, event) -> None:
         """Persist file event to SQLite."""
