@@ -1,6 +1,7 @@
 {
   "watched_folders": [
-    "\\home\\dixit\\Documents\\E-SAG"
+    "\\home\\dixit\\Documents\\E-SAG",
+    "/home/dixit/Downloads/The-Ares-Protocol-main"
   ],
   "db_path": "database\\file_events.db",
   "ml_model_path": "esag\\ml\\phishing_model.pkl",
