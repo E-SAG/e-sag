@@ -1,3 +1,4 @@
+
 """E-SAG Application Controller. Wires all modules via Event Bus."""
 import sys
 import threading
@@ -19,7 +20,6 @@ from .types import (
     AlertSeverity,
 )
 
-# Import existing modules (adapted to emit events)
 from monitoring.file_monitor import start_all_folders, stop_all_folders, ACTIVE_OBSERVERS
 from monitoring.folder_manager import get_monitored_folders
 from database.database import create_database
@@ -37,41 +37,35 @@ class AppController:
         """Initialize database, start monitors, launch GUI."""
         print("[E-SAG] Starting...")
 
-        # Ensure DB exists
         create_database()
 
-        # Sync config folders to folder_manager DB
+        # Restore saved folders without deleting them.
         self._sync_watched_folders()
 
-        # Start file monitoring in background thread
         self._start_file_monitor()
-
-        # Subscribe to events for rule engine / GUI
         self._setup_subscriptions()
-
-        # Launch GUI (blocks until window closes)
         self._launch_gui()
 
-        # Cleanup
         self.stop()
 
     def _sync_watched_folders(self) -> None:
-        """Ensure folder_manager DB matches config."""
-        from monitoring.folder_manager import add_folder, remove_folder
-        from database.database import load_monitored_folders
+        """Load saved watched folders without deleting them."""
+        folders = get_monitored_folders()
 
-        saved = set(load_monitored_folders())
-        desired = set(self.config.watched_folders)
+        for folder in folders:
+            if not Path(folder).exists():
+                print(f"Warning: Watched folder does not exist: {folder}")
+                continue
 
-        for folder in desired - saved:
-            add_folder(folder)
-        for folder in saved - desired:
-            remove_folder(folder)
+            print(f"Restoring watched folder: {folder}")
 
     def _start_file_monitor(self) -> None:
         """Start watchdog observers in background thread."""
         self.running = True
-        self._monitor_thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self._monitor_thread = threading.Thread(
+            target=self._monitor_loop,
+            daemon=True
+        )
         self._monitor_thread.start()
 
     def _monitor_loop(self) -> None:
@@ -82,13 +76,10 @@ class AppController:
 
     def _setup_subscriptions(self) -> None:
         """Wire event handlers: rule engine, DB persistence, GUI updates."""
-        # File events -> DB (replaces direct DB calls in file_monitor.py)
         bus.subscribe(FileCreatedEvent, self._on_file_event)
         bus.subscribe(FileModifiedEvent, self._on_file_event)
         bus.subscribe(FileDeletedEvent, self._on_file_event)
         bus.subscribe(FileMovedEvent, self._on_file_event)
-
-        # Alerts -> GUI (will be connected when GUI loads)
         bus.subscribe(AlertEvent, self._on_alert)
 
     def _on_file_event(self, event) -> None:
