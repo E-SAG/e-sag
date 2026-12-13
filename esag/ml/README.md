@@ -57,6 +57,7 @@ Running `train_eval.py` exports:
    - `load_model()`: loads `esag/ml/phishing_model.pkl`.
    - `predict_features(features)`: validates the 9 `{-1, 0, 1}` features and returns `predicted_label`, `predicted_label_name`, `is_phishing`, `confidence`, and `probabilities`.
    - `check_phishing(features, url=..., emit_event=True)`: classifies a feature vector and emits `PhishingCheckEvent` on `esag.events.bus`.
+4. **`esag/gui/phishing_page.py` (`PhishingMLPage`):** PySide6 dashboard page wired into `MainWindow` displaying the 4-model comparison table, `Decision Tree` confusion matrix, dataset limitations, and an interactive 9-feature phishing check form.
 
 ## Limitations
 

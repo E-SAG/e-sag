@@ -16,6 +16,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPen
 
 from ..config import add_watched_folder, remove_watched_folder
 from ..types import AppConfig, AlertEvent, FileCreatedEvent
+from .phishing_page import PhishingMLPage
 
 
 class EventChart(QWidget):
@@ -266,6 +267,19 @@ class MainWindow(QMainWindow):
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
                 background: none;
             }
+
+            QComboBox, QLineEdit {
+                background-color: #111B2E;
+                color: #E5E7EB;
+                border: 1px solid #263449;
+                border-radius: 6px;
+                padding: 6px 10px;
+            }
+
+            QComboBox QAbstractItemView {
+                background-color: #111B2E;
+                color: #E5E7EB;
+                selection-background-color: #1D4ED8;
             }
         """)
 
@@ -329,6 +343,7 @@ class MainWindow(QMainWindow):
             "Network",
             "File Events",
             "Alerts",
+            "Phishing ML",
             "Settings"
         ]
 
@@ -367,6 +382,7 @@ class MainWindow(QMainWindow):
             ["Time", "Severity", "Rule", "Message"],
             "alerts_table"
         )
+        self.phishing_page = PhishingMLPage(self.config)
         self.settings_page = self._create_settings_page()
 
         for page in [
@@ -375,6 +391,7 @@ class MainWindow(QMainWindow):
             self.network_page,
             self.file_events_page,
             self.alerts_page,
+            self.phishing_page,
             self.settings_page
         ]:
             self.pages.addWidget(page)
