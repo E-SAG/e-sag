@@ -197,43 +197,34 @@ class FileMonitorHandler(FileSystemEventHandler):
         self.record_event("MOVED", event)
 
 
+
 def start_folder(folder_path):
-    """Start monitoring a saved folder."""
+    """Start monitoring one folder."""
+    from pathlib import Path
+    from watchdog.observers import Observer
 
-    folder = Path(folder_path).expanduser().resolve()
+    folder = Path(folder_path).resolve()
 
-    if folder not in get_monitored_folders():
-        console.print(
-            "[bold red]✗ Add this folder to the folder manager first.[/]"
-        )
+    if not folder.exists() or not folder.is_dir():
+        print(f"Error: Watched folder does not exist: {folder}")
         return False
 
     if folder in ACTIVE_OBSERVERS:
-        console.print(
-            "[yellow]This folder is already being monitored.[/]"
-        )
-        return False
+        return True
 
-    observer = Observer()
     handler = FileMonitorHandler()
+    observer = Observer()
 
     try:
         observer.schedule(handler, str(folder), recursive=True)
         observer.start()
-
     except Exception as error:
-        console.print(
-            f"[bold red]Could not start monitoring: {error}[/]"
-        )
+        print(f"Could not start monitoring {folder}: {error}")
         return False
 
     ACTIVE_OBSERVERS[folder] = observer
-
-    console.print(
-        f"[bold green]✓ Monitoring started:[/] {folder}"
-    )
+    print(f"Monitoring started: {folder}")
     return True
-
 
 def stop_folder(folder_path):
     """Stop monitoring one folder."""
