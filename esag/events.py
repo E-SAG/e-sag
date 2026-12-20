@@ -1,4 +1,3 @@
-"""Event Bus for E-SAG. Pub/sub backbone — modules only talk through this."""
 from collections import defaultdict
 from threading import Lock
 from typing import Callable, Any
